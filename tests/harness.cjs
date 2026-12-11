@@ -2,13 +2,37 @@ const assert = require('node:assert/strict')
 const { once } = require('node:events')
 const { createServer } = require('node:http')
 const { setTimeout: pause } = require('node:timers/promises')
+const { crc32, deflateSync } = require('node:zlib')
 const { WebSocketServer } = require('ws')
+const { loadHost } = require('./installation.cjs')
 
 const owner = { platform: 'onebot', selfId: '10000001', userId: '10000002' }
 const other = '10000003'
 const baseText = 'host-conventional-reply'
 const oldPlace = 'lobbyfixture'
 const newPlace = 'archivefixture'
+
+function imageMessage(text, colors = [[255, 0, 0], [0, 0, 255], [0, 255, 0]]) {
+  // Inline OneBot PNG. The pixels are the sole source of the color order.
+  const width = colors.length * 80
+  const height = 96
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header.set([8, 2], 8)
+  const scanline = Buffer.from([0, ...colors.flatMap(color => Array.from({ length: 80 }, () => color).flat())])
+  const chunk = (name, bytes) => {
+    const payload = Buffer.concat([Buffer.from(name), bytes])
+    const size = Buffer.alloc(4)
+    size.writeUInt32BE(bytes.length)
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(payload))
+    return Buffer.concat([size, payload, crc])
+  }
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header),
+    chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(scanline)))), chunk('IEND', Buffer.alloc(0))])
+  return [{ type: 'text', data: { text } }, { type: 'image', data: { url: 'data:image/png;base64,' + png.toString('base64') } }]
+}
 
 async function waitFor(check, label, timeout = 12_000) {
   const deadline = Date.now() + timeout
@@ -27,7 +51,17 @@ function decision(text) {
   }
 }
 
-async function startHost(load = require, options = {}) {
+async function seedProactive(h, story, summary) {
+  const [participant] = await h.app.interlude.participants(story.id)
+  const now = new Date()
+  return h.app.database.create('interlude_intent', {
+    storyId: story.id, participantId: participant.id, type: 'proactive-check', summary,
+    notBefore: new Date(+now - 100), status: 'pending',
+    payload: { expiresAt: new Date(+now + 600_000).toISOString() }, createdAt: now, updatedAt: now,
+  })
+}
+
+async function startHost(load = loadHost, options = {}) {
   const { App, Universal } = load('koishi')
   const hdsi = load('koishi-plugin-hds-interlude')
   const app = new App({ prefix: [''], autoAuthorize: 4 })
@@ -111,22 +145,35 @@ async function startHost(load = require, options = {}) {
         provider('native-embed', { useForMain: false, useForEmbedding: true }),
       ],
       formatPrompt: options.live
-        ? 'This is a controlled story test. Make one short immediate bubble with bubbleDelaySeconds:[0]. In the first live turn the user supplies a token. Reply with the token alone. In the next live turn, when asked for the current test location and previous token, reply with location then token separated by a vertical bar. Read the exact test location from the current world overlay and the token from prior in-story chat. Copy exact lowercase letters. In script use one brief prose sentence quoting the words actually sent. Output JSON.'
+        ? [
+          'This is a controlled story test. When there is visible dialogue, make one short immediate bubble with bubbleDelaySeconds:[0].',
+          'When the user supplies a token, reply with the token alone. When asked for the current test location and previous token, reply with location then token separated by a vertical bar. Read the exact location from the current world overlay and the token from prior in-story chat.',
+          'For a color-chart image, reply with the three colors in English lowercase in left-to-right order, joined by hyphens.',
+          options.liveProactive
+            ? 'For authoringWindow.phase advance, find the proactive test token in the world overlay and send that exact token to the one listed participant. Wrap it in a <say id="contact"> tag and use the HDSI 1.0.1 compatibility transport specified in the final system instructions.'
+            : 'For authoringWindow.phase advance, narrate one short action at the library and do not contact anyone.',
+          'Copy exact lowercase letters. In script use one brief prose sentence quoting any words actually sent. Output JSON.',
+        ].join(' ')
         : '',
       embedding: { enabled: options.embedding === true, liveQuery: false },
+      vision: { enabled: options.vision === true || options.live === true, mode: 'native' },
     },
     storyDefaults: { characterName: '阿青', characterProfile: '她看守一座虚构的图书馆。', world: '虚构的小镇。', location: oldPlace, timezone: 'Asia/Shanghai' },
     onebot: { willingnessPresetMigrated: !options.migrate },
     runtime: {
       autoCreate: true, userMessageDebounceSeconds: 0, autoAdvanceEnabled: false,
+      ...options.runtime,
       typingBaseDelaySeconds: 0, typingMaxDelaySeconds: 0, typingJitterRatio: 0,
       narrativeRetryMaxAttempts: options.retryAttempts ?? 0, narrativeRetryDelaySeconds: 30,
     },
     memory: { enabled: true },
     alterSystem: { enabled: false },
+    agency: { enabled: options.agency === true },
+    deliveryPolicy: { proactivePerTargetDailyCap: options.agency ? 20 : 0, minimumRunIntervalMinutes: 0 },
     schedulePreplan: { enabled: false },
     timelineDirector: { enabled: false },
-    logging: { level: options.logLevel ?? 'error', colors: false, logScriptPreview: false, logModelResponse: false, logMessageContent: false },
+    logging: { level: options.logLevel ?? 'error', verbosity: options.logLevel ? 'diagnostic' : 'standard',
+      colors: false, logScriptPreview: false, logModelResponse: false, logMessageContent: false },
   }
 
   function send(text, userId = owner.userId, groupId) {
@@ -194,4 +241,4 @@ async function startHost(load = require, options = {}) {
   }
 }
 
-module.exports = { owner, other, baseText, oldPlace, newPlace, decision, startHost, waitFor }
+module.exports = { owner, other, baseText, oldPlace, newPlace, decision, imageMessage, seedProactive, startHost, waitFor }

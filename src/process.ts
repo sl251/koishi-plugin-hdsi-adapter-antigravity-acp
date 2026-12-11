@@ -1,4 +1,5 @@
 import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { addAbortListener } from 'node:events'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { AcpError } from './notices'
@@ -31,6 +32,16 @@ export function bounded<T>(operation: Promise<T>, ms: number): Promise<T | undef
       reject(error)
     })
   })
+}
+
+export async function untilAborted<T>(operation: () => Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted()
+  let listener!: ReturnType<typeof addAbortListener>
+  const cancelled = new Promise<never>((_, reject) => {
+    listener = addAbortListener(signal, () => reject(signal.reason))
+  })
+  try { return await Promise.race([operation(), cancelled]) }
+  finally { listener[Symbol.dispose]() }
 }
 
 function signalGroup(pid: number, signal: NodeJS.Signals) {

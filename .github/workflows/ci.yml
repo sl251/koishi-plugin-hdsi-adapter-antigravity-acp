@@ -8,8 +8,25 @@ permissions:
   contents: read
 
 jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.11.1
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: mkdir -p artifacts && npm pack --pack-destination artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: candidate-tarball
+          path: artifacts/*.tgz
+          if-no-files-found: error
   fixture-tests:
-    name: HDSI release and ACP fixtures (${{ matrix.os }})
+    name: Packaged candidate and official HDSI (${{ matrix.os }})
+    needs: pack
     strategy:
       fail-fast: false
       matrix:
@@ -22,6 +39,11 @@ jobs:
           node-version: 24.11.1
           cache: npm
       - run: npm ci
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm pack --dry-run
+      - uses: actions/download-artifact@v8
+        with:
+          name: candidate-tarball
+          path: artifacts
+      - shell: pwsh
+        run: |
+          $candidate = Get-ChildItem artifacts -Filter *.tgz
+          npm run test:packaged -- $candidate.FullName

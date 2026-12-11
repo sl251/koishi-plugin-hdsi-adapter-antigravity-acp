@@ -1,21 +1,25 @@
-# 兼容性与路由归属
+# HDSI 1.0.1 兼容性 / Compatibility
 
-| 任务 | 路由和实际行为 |
+固定宿主为官方 HDSI 1.0.1，验收环境使用 Koishi 4.18.11、Node.js 24.11.1 和官方 AGY CLI 1.5.28。适配器依赖该版 HDSI 的叙事器挂接、提示构造函数和 Koishi 数据库表。升级 HDSI 前需重新核对这些契约。 [官方发行包](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/releases/tag/1.0.1)
+
+| 任务 / Task | 归属 / Routing |
 | --- | --- |
-| 单人文字私聊主叙事 | 同一账号、同一机器人、同一登记私聊端点命中专用 ACP agent。ACP 聚合正文并交给 HDSI 处理完整决策。 |
-| 消息投递、故事状态、记忆和待办 | HDSI 校验、事务落库、账本回执、逐泡延迟及计划执行。 |
-| 结构修复 | HDSI 有可用常规主模型路由时，原有整稿结构修复可再发起一次叙事。符合条件的修复请求继续走 ACP，每次使用新会话。 |
-| ACP 失败或取消 | 适配器返回分类错误。HDSI 根据自身设置排期 `narrative-retry`，该到期阶段归常规模型。HDSI 重试关闭时，失败回合保留已落库的入站消息并等待下一条用户消息。 |
-| 其他用户、群聊、跨端点或多人剧本 | HDSI 的常规模型路由及故障转移。现有故事包含其他已登记参与者时，绑定用户的私聊也回到原路由。 |
-| 自动推进、后台主动联系、对话后续、到期意图 | HDSI 常规叙事器。由原投递和调度策略确定是否实际联系。 |
-| 压缩、日程审查、时间导演与长线指导 | HDSI 的独立 compactor 与对应侧任务。 |
-| Embedding | HDSI 的独立 embedder。无可用向量供应商时继续按宿主规则退化。 |
-| 识图与原生音频 | 原始媒体由 HDSI 默认供应商处理。识图 sidecar 生成的短文本观察可作为宿主快照的一部分进入 ACP。 |
-| Alter、模型自检、考据、世界播种、贴纸 | 原 Alter 侧路、自检路由或 HDSI 内建任务专用实例。主动开启模型自检会按 HDSI 原规则调用常规模型。 |
-| 允许即时网页观察的私聊与启用模型特化的配置 | 由常规模型处理。前者可在 HDSI 内查阅后重写，特化提示词解析由宿主实现。 |
+| 私聊文字 / Private text | `routes.privateText` 默认开启。故事仅有绑定的活跃参与者，且本轮来源、已登记账号和实际出站端点一致。 |
+| 当前私聊图片 / Current private images | `routes.privateImages` 默认关闭。启用 HDSI Vision 的 `native` 模式后，适配器从宿主收到 PNG、JPEG、WebP 或 GIF 的字节并构造 ACP 图片块。CLI 能力检查或图片编码、帧大小检查失败时，在提交 ACP prompt 之前走原路由。推理已提交后的错误由宿主处理。 |
+| 自动推进 / Advance | `routes.advance` 默认关闭。宿主关闭主动出站时，接管单用户、无群背景、无到期计划的 `advance`。 |
+| 主动联系 / Proactive contact | `routes.proactive` 默认关闭。宿主允许主动出站时，可接管只允许联系绑定参与者的 `advance`。即时私聊使用 HDSI 1.0.1 的 `crossConversationActions` 兼容字段及剧本中的发言引用，由宿主验证、记账和投递。`contact-plan`、`proactive-check`、延迟消息及其他到期计划继续走宿主常规路由。 |
+| 其他私聊、群聊、跨端点、音频及历史图片 / Other users, groups, audio, and historical images | 保留常规模型。HDSI 只在群回合提供 `historicalGroupImages`，当前私聊图片字节是瞬时附件；后续文字回合读取宿主保存的文本和状态。 |
+| 对话后续、叙事重试及 Urge / Follow-ups, retries and Urge | 保留 HDSI 常规路由。ACP 结构修复请求仍属同类叙事，但使用新的快照和会话。已提交的 ACP 推理发生错误后，适配器把异常交给宿主，不立即重跑常规模型。 |
+| 后台压缩、日程审查、时间导演、Alter、Embedding、考据、世界播种及贴纸 / Side tasks | 继续使用 HDSI 自己的服务商和故障转移，包括模型自检。侧路可在 ACP 回合前后按宿主配置独立发起。 |
 
-- HDSI 模型中心继续显示常规模型连接。ACP 选模、超时及诊断在适配器配置和日志中查看。ACP 使用提示约束 JSON。HDSI 原服务商的 JSON mode、采样参数、token 账单、模型响应采样和首泡提前投递适用于常规供应商路径。官方 CLI 自行记账。
-- 常规模型完全留空时，绑定私聊仍可使用 ACP。原有静默路由会承担其余请求。HDSI 的结构修复、逐泡延迟和模型中心就绪判断依赖其常规主路由，联机验收使用了已配置常规路由的形态。
-- HDSI 1.0.1 的 `NarrativeRequest` 无 AbortSignal。适配器可按期限、绑定用户指令或插件卸载取消。旧稿淘汰由 HDSI 的过期检查完成。
-- Windows 实机验证常规退出、取消与超时。系统强杀 Koishi、或者 CLI 父进程先行异常退出并丢失 Windows 后代树关系的情形，尚未验证。[验收范围](validation.md)
-- Google 条款第 6 条允许通过 ACP 和官方支持接口使用未修改的 Antigravity agent，同时限制裸模型代理及共享个人权益。本版以专用叙事 agent 执行账号所有者当轮任务。访问边界由单一私聊绑定和 HDSI 的端点检查落实。[Google 附加条款 §6](https://antigravity.google/terms/) · [Google FAQ](https://antigravity.google/docs/faq/#can-i-use-third-party-software-such-as-hermes-openclaw-opencode-or-claude-code-with-my-antigravity-account)
+多参与者故事、已登记的别名端点、跨通道选择、群背景或群来源事实，以及即时网页观察等情形保留原路由。HDSI 仍按原模型中心显示其供应商、运行条件和回退状态。ACP 的运行结果、原生图片能力和模型 ID 可从绑定私聊命令及日志查看。调试日志包含时长、输入字节和运行时报告的上下文 token 数。
+
+## 暂缓接入 / Deferred integrations
+
+- **压缩。** HDSI 提供 `setCompactor()`，没有公开对应 getter。替换会占用同时服务场景、overlay、日程和时间导演的对象，插件无法通过正式接口恢复当前实例及其原路由。 [宿主服务接线](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/blob/cafc0717f2754777e631a4937d2d62c5b1bd649a/src/service.ts#L1406-L1409)
+- **Alter。** `analyzeAlter()` 的请求包含角色与近期剧本，但缺少故事、参与者和端点标识。当前适配器保留原对象的绑定方法。 [宿主 Alter 调用](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/blob/cafc0717f2754777e631a4937d2d62c5b1bd649a/src/service.ts#L5367-L5377)
+- **私聊图片历史。** 官方宿主只为当前私聊入站提供原生图片。恢复历史图片需要依赖群聊专用附件契约或自行持久化。当前版走现有宿主兼容路径。 [宿主私聊与群聊附件入口](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/blob/cafc0717f2754777e631a4937d2d62c5b1bd649a/src/narrative/turn-executor.ts)
+- **主动联系计划。** 实测中，旧式到期检查失败后仍由宿主按待办扫描，拦住再次推理会阻挡同故事的后续待办。新版 `communicationActions` 也依赖原始发言标签，宿主 1.0.1 的公开 provider 返回路径在解析前已经处理标签。适配器使用宿主仍接受的即时联系兼容合约。 [到期处理与输出归一化](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/blob/cafc0717f2754777e631a4937d2d62c5b1bd649a/src/service.ts#L3889-L3957) · [正式版动作归一化](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/blob/cafc0717f2754777e631a4937d2d62c5b1bd649a/src/narrative-normalizers.ts#L470-L504)
+- **复用模型会话。** ACP 的会话恢复会继续使用先前历史。现有官方接口未提供以 HDSI 压缩、撤销后的快照原子替换会话上下文的保证。每轮保留独立进程和新会话。 [ACP Session Setup](https://agentclientprotocol.com/protocol/v1/session-setup)
+
+The official HDSI release owns scheduling, retry policy, story writes, and the delivery ledger. The adapter routes eligible single-owner turns through a dedicated official agent. It requires the host's native Vision mode for current images. Existing group image history, conversation follow-ups, modern contact plans, and side tasks remain on the HDSI path. Compaction lacks a public getter to restore the original service. Alter requests lack enough identity to establish ownership. The fresh-session design keeps reverted state out of the next ACP prompt. [Architecture](architecture.md) · [Validation](validation.md)

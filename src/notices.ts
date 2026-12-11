@@ -5,6 +5,9 @@ export class AcpError extends Error {
   }
 }
 
+// These errors precede session/prompt, so choosing the native route cannot replay a turn.
+export class AcpImageUnavailable extends AcpError {}
+
 const NOTICE_BYTES = 4096
 
 export function diagnosticError(text: string, retry = false) {

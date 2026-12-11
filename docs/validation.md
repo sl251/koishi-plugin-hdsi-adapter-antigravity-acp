@@ -1,38 +1,48 @@
-# 验收报告
+# 验收与测量 / Validation
 
 发布附件在公开准备时仅重新打包了说明文档，编译产物和包元数据逐字节保持一致。本页所列验收数据对应原始验收包，当前下载包的 SHA-256 见同一 Release 的校验文件。
 
-验收日期为 2026-12-11。候选版本为 `0.1.0-rc.1`。
+## 发行物与测试环境
 
-## 原版发行包与运行环境
+- HDSI 1.0.1 对应提交 `cafc0717f2754777e631a4937d2d62c5b1bd649a`。GitHub 发布资产和 npm 包的 SHA-256 都是 `818614ac1330f866c25de7b16be7dd7d79fbca4196ae8db19ef15ffe43815087`。测试核对锁文件中官方包和适配器的 SHA-512，以及宿主入口在运行前后的 SHA-256。 [官方 HDSI 发行包](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/releases/tag/1.0.1)
+- Windows 实机使用 Node.js 24.11.1、Koishi 4.18.11、OneBot 6.9.5、ACP SDK 2.14.0、Google LLC 签名的 AGY CLI 1.5.28 和 `gemini-4-carbon`。实验由真实 OneBot 适配器对接本地测试收发端，故事和图片为合成测试数据。 [官方 CLI](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28)
+- CI 先在 Linux 打包，把同一个 tarball 交给 Windows 和 Linux 的独立 npm 项目安装。CI 使用真实宿主和 OneBot 适配器、ACP 子进程夹具及确定性的常规模型夹具。 [CI](https://github.com/sl251/koishi-plugin-hdsi-adapter-antigravity-acp/actions)
 
-- HDSI 1.0.1 的 GitHub 发布 tag 与 `master` 均对应 `cafc0717f2754777e631a4937d2d62c5b1bd649a`。GitHub 资产与 npm 包的 SHA-256 都是 `818614ac1330f866c25de7b16be7dd7d79fbca4196ae8db19ef15ffe43815087`。独立测试还校验已安装 HDSI 入口文件的 SHA-256，运行结束后再次校验相同文件。[官方 Release](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/releases/tag/1.0.1)
-- Windows、Node.js 24.11.1、Koishi 4.18.11、HDSI 1.0.1、OneBot 6.9.5、内存数据库 3.7.0、ACP SDK 2.14.0。官方 AGY CLI 1.5.28 的 Authenticode 签名为 Google LLC，二进制 SHA-256 为 `6d37dca0411c925695687eadc38aa414693fa4ac6f8d91db82b768c2dd600b02`。[官方 CLI 版本](https://github.com/google-antigravity/antigravity-cli/releases/tag/1.5.28)
-- 在单独生成的 Koishi 项目里安装 `npm pack` 的适配器，并核对其 npm lock SHA-512。私聊事件和平台投递走真实 Koishi OneBot 插件及本地 WebSocket 测试对端，推理走官方已登录 AGY 和真实上游模型。常规模型路径用本地确定性供应商夹具。验收使用虚构故事和随机测试数据。
+## 各路径的证据
 
-## 真实 AGY 结果
+| 路径 | 夹具验证 | 官方 CLI 实测 |
+| --- | --- | --- |
+| 私聊文字 | 结构修复分会话执行，确认只投递成稿；同轮异源分片不进入当前结果。 | 真实模型复述随机标记、读取修改后的 overlay 和前轮已持久化回复。 |
+| 并发、状态与路由 | 新消息打断、管理员改设定、暂停及重载、端点别名、宿主原生降级和失败重试。 | 文本回合逐次落库并收到 OneBot 回执。测试独立记录 ACP prompt 数与常规模型请求数。 |
+| 当前私聊图片 | 真实宿主处理 OneBot 图片。检查 ACP 图片块、后续快照不重复提交字节、未声明图片能力时原路由仍拿到图片。 | 随机排列的色块得到准确的颜色顺序和平台回执。 |
+| 自动推进 | 宿主到期条件触发 ACP；剧本状态推进且没有主动外发。 | 使用公开的手动推进入口，真推理完成并落库。 |
+| 主动联系 | 使用宿主兼容的跨会话动作从推进发出单用户私聊，核对投递账本。独立的到期计划仍用常规模型。 | 早期试验把旧式到期主动联系路由给 ACP，实测超时后宿主再次扫描同一计划。此路径回归原宿主。推进中主动联系的官方 CLI 覆盖以发布记录为准。 |
+| 模型发现、取消、进程回收 | 验证握手、选模回读、工具权限拒绝、异常退出后下一轮恢复、插件停用和 HDSI 重载。 | 真实握手列出模型 ID 和图片能力。取消、超时、卸载的结果以私有 Release 的验收记录为准。 |
+| 侧任务与群历史图片 | 压缩、模型自检和备用路由仍由 HDSI 处理。 | 保留原宿主能力；本次真推理覆盖私聊当前图片。 |
 
-| 验收项 | 观察结果 |
-| --- | --- |
-| 安装、启用与选模 | 原版 HDSI 实例实际调用打包适配器。官方 AGY 回读选模，`gemini-4-carbon` 完成两个独立 ACP 会话。 |
-| 文字私聊、结构化输出 | 两轮均有符合验收值的可见回复。HDSI 记录两次叙事更新，剧本行包含实际发送内容，私聊消息持久化且收到 OneBot 成功回执。常规主模型调用数为 0。 |
-| 快照更新 | 先发送随机标记，随后通过 HDSI 更新故事。第二轮只询问当前地点和上一轮标记，最终回复准确组合新地点与前一轮内容。 |
-| 重载、超时、取消与回收 | 重载适配器配置后，把总时限设为 1 秒触发超时。再用绑定用户的 `interlude.acp.cancel` 取消另一次真实 CLI 回合。两次均清理临时目录，业务回复与常规主模型调用均为 0。 |
-| 停用与卸载 | 停用后核对原叙事器对象恢复，并用常规供应商夹具完成一次带确认的私聊投递。卸载实装 npm 依赖后包目录消失，HDSI 入口校验仍一致。 |
+## 性能与额度
 
-[真实验收脚本](../tests/live.cjs)
+候选取样使用相同的官方 Windows CLI 和每轮新会话。以下是修改后的早期包实测，正式候选包的 SHA-256 和逐轮数据见私有 Release 附件。
 
-## 模拟 ACP 回归与 CI
+| 实测任务 | 样本量 | 启动至发出 prompt | 发出 prompt 至回包 | ACP 报告的上下文 token |
+| --- | ---: | ---: | ---: | ---: |
+| 私聊文字 | 7 | 1.98–2.96 秒 | 15.51–26.03 秒 | 9,950–11,755 |
+| 当前私聊图片 | 1 | 2.42 秒 | 24.73 秒 | 12,056 |
+| 手动触发推进 | 1 | 2.88 秒 | 43.93 秒 | 11,990 |
 
-本地 `npm test` 9 项通过，0 失败，0 跳过。CI 在 Windows 与 Ubuntu 运行相同用例、类型检查及打包检查。用例运行官方 HDSI 发行包、实际 OneBot 适配器和 ACP SDK，ACP agent 及常规供应商由测试夹具提供，CI 不消耗真实 AGY 帐号额度。
+启动计入临时工作区、初始化、会话创建与选模。窗口为 1,048,576 token。表内 token 是运行时的 `usage_update.used`，它度量会话当前上下文。样本未取得可按轮归因的账单或权益扣减，无法从上下文用量推算订阅额度。CLI 内部的重试次数也无法由 `session/prompt` 计数推断。
 
-- SDK 握手、分组选模、未公布或未确认的模型、非当前会话分片、思考分片、权限拒绝、超时、取消、进程异常退出及下一轮恢复。独立子进程记录 `session/cancel` 与 `session/close`，并核对已退出 PID 和已移除的运行目录。
-- HDSI 的结构修复确实请求第二份草稿，使用不同 ACP 会话并只产生一次投递。最新 overlay、长期事实和已确认的前一轮消息进入下一份宿主快照。错误 JSON 触发原生持久化重试，并在新的成功用户回合取消待执行重试。
-- 自动叙事路由通过手动触发的 HDSI 推进走常规模型。实际压缩调用进入原 compactor 并写入检查点。模型自检使用常规侧任务和 Embedding 连接。另一参与者触发常规模型的 503 故障转移。单用户限制在故事加入其他参与者后仍生效。
-- 运行中取消、适配器强制配置重载、HDSI 服务卸载后重新装载、删除适配器以及无常规模型时恢复静默叙事器均通过。
+这些样本包含 5 个额外的连续文字回合。它们能检查短时间趋势、回执和工作区回收。多小时或多日常驻、Linux 官方 CLI 登录推理、生产 QQ／NapCat、现代主动计划的完整周期及强杀父进程的 Windows 回收仍待验证。
 
-[模拟用例](../tests/) · [GitHub Actions](https://github.com/sl251/koishi-plugin-hdsi-adapter-antigravity-acp/actions)
+## 复现 / Reproduce
 
-## 实测边界
+```sh
+npm ci
+npm pack
+npm run test:packaged -- ./koishi-plugin-hdsi-adapter-antigravity-acp-0.1.0-rc.2.tgz
+HDSI_LIVE_BACKGROUND=advance npm run test:live -- ./koishi-plugin-hdsi-adapter-antigravity-acp-0.1.0-rc.2.tgz /absolute/path/to/agy gemini-4-carbon 5
+```
 
-私聊经过实际 OneBot 协议和宿主中间件，平台对端为本地夹具。正式 QQ/NapCat 外部实例、Linux 官方 AGY 登录、实际 Alter 与识图供应商、长期主动联系投递，以及系统强杀后的 Windows 孤儿进程未纳入实机验收。HDSI 的可选模型统计与日志仍按其原始常规模型路由显示。
+PowerShell 先设置 `$env:HDSI_LIVE_BACKGROUND = 'advance'`，再运行同一条 `npm run test:live` 命令。末尾的 `5` 指额外的真实连续文字回合，可用 `0` 跳过。将模式设为 `proactive` 可测试由推进触发的主动联系。
+
+The two CI runners install the same archive with the official host. Live evidence records the archive hash, official CLI version, confirmed receipts, and per-turn measurements from the local OneBot test setup. Timing samples do not measure billed quota. The advance was triggered through the host's manual API. A preliminary ACP experiment for a legacy due check timed out and the host scanned it again, so due plans use the host's conventional path. [Release evidence](https://github.com/sl251/koishi-plugin-hdsi-adapter-antigravity-acp/releases/tag/v0.1.0-rc.2)

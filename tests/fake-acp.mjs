@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, readFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -26,7 +26,7 @@ const server = agent()
   .onRequest(methods.agent.initialize, ({ params }) => {
     assert.deepEqual(params.clientCapabilities.fs, { readTextFile: false, writeTextFile: false })
     assert.equal(params.clientCapabilities.terminal, false)
-    return { protocolVersion: PROTOCOL_VERSION }
+    return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: { promptCapabilities: { image: process.argv[3] === 'true' } } }
   })
   .onRequest(methods.agent.session.new, ({ params }) => {
     assert.deepEqual(params.mcpServers, [])
@@ -54,12 +54,17 @@ const server = agent()
   })
   .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
     assert.equal(params.sessionId, sessionId)
-    assert.equal(params.prompt.length, 1)
     assert.equal(params.prompt[0].type, 'text')
     const text = params.prompt[0].text
     const snapshot = JSON.parse(text)
     const marker = snapshot.case || [...text.matchAll(/FIXTURE-\d+-[a-z]+/g)].map(x => x[0]).sort().at(-1)
-    log('prompt', { marker, model, snapshot })
+    const imageTypes = params.prompt.slice(1).map(image => {
+      assert.equal(image.type, 'image')
+      assert.ok(Buffer.from(image.data, 'base64').length > 8)
+      assert.equal(image.uri, undefined)
+      return image.mimeType
+    })
+    log('prompt', { marker, model, snapshot, imageTypes })
     const send = (str, id = sessionId, sessionUpdate = 'agent_message_chunk') => client.notify(methods.client.session.update, {
       sessionId: id, update: { sessionUpdate, content: { type: 'text', text: str } },
     })
@@ -77,6 +82,10 @@ const server = agent()
       while (!cancelled) await delay(10)
       return { stopReason: 'cancelled' }
     }
+    if (marker?.endsWith('slow')) {
+      while (!cancelled && !existsSync(journal + '.release')) await delay(10)
+      if (cancelled) return { stopReason: 'cancelled' }
+    }
     if (marker?.endsWith('crash')) process.exit(42)
     if (marker?.endsWith('invalid')) {
       await send('invalid json')
@@ -88,10 +97,19 @@ const server = agent()
     const recovered = marker?.endsWith('recovery') && readFileSync(journal, 'utf8').split('\n')
       .filter(line => line.includes('"event":"prompt"') && line.includes('"marker":"' + marker + '"')).length > 1
     const reply = 'ACP-' + (marker || 'ok')
-    const result = {
+    let result = {
       script: '她给对方发了「' + reply + '」。',
       interaction: { seen: true, reply: { mode: 'immediate', content: reply,
         bubbleDelaySeconds: marker?.endsWith('recovery') && !recovered ? [0, 0] : [0] } },
+    }
+    if (snapshot.authoringWindow?.phase === 'advance') {
+      const target = snapshot.ongoingThreads.participants?.[0]
+      result = target ? { script: '她给对方发了消息：「<say id="contact">ACP-proactive</say>」。',
+        crossConversationActions: [{ actionId: 'contact', participantId: target.id, mode: 'immediate' }],
+      } : { script: '她合上借阅簿，收拾了柜台。' }
+      if (target && marker?.endsWith('legacy')) {
+        result.proactiveContact = { outcome: 'send-now', participantId: target.id }
+      }
     }
     const payload = JSON.stringify(result)
     await send(payload.slice(0, 22))

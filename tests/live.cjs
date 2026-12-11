@@ -1,25 +1,20 @@
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
-const { createHash, randomBytes } = require('node:crypto')
-const { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = require('node:fs')
-const { createRequire } = require('node:module')
+const { randomBytes, randomInt } = require('node:crypto')
+const { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } = require('node:fs')
 const { tmpdir } = require('node:os')
 const { isAbsolute, join, resolve } = require('node:path')
-const { owner, baseText, startHost, waitFor } = require('./harness.cjs')
-
-const pkg = 'koishi-plugin-hdsi-adapter-antigravity-acp'
-const hostPkg = 'koishi-plugin-hds-interlude'
-const hostSRI = 'sha512-SeVqdLup8/QVDZ84a6iYvzK6rDU0K/tW1KbN5W6Oa6tYXMI9nEii0UD+DRYVvYPC2JyzDvJ4Zjzzi+tqEqZfIQ=='
-const hostBundleSHA = 'f4d6fb2a6e68643a1ad0ae74b8b2dc58965256685b93eb5fed1201c23813b380'
-const [archiveArg, cliPath, model = ''] = process.argv.slice(2)
-const npm = process.env.npm_execpath
-const sha = (file, algorithm, encoding) => createHash(algorithm).update(readFileSync(file)).digest(encoding)
+const { owner, baseText, imageMessage, startHost, waitFor } = require('./harness.cjs')
+const { installTarball, pkg, hostPkg, sha } = require('./installation.cjs')
+const [archiveArg, cliPath, model = '', soakArg = '0'] = process.argv.slice(2)
 const token = () => randomBytes(6).toString('hex').replace(/\d/g, digit => 'abcdefghij'[Number(digit)])
 const report = (check, details = {}) => console.log(JSON.stringify({ check, ...details }))
 
 async function main() {
-  assert.ok(archiveArg && cliPath && isAbsolute(cliPath) && npm,
-    'Usage: npm run test:live -- <adapter.tgz> <absolute official agy executable> [model ID]')
+  assert.ok(archiveArg && cliPath && isAbsolute(cliPath),
+    'Usage: npm run test:live -- <adapter.tgz> <absolute official agy executable> [model ID] [extra turns (0-20)]')
+  const soak = Number(soakArg)
+  assert.ok(Number.isInteger(soak) && soak >= 0 && soak <= 20)
   const archive = resolve(archiveArg)
   const cliVersion = execFileSync(cliPath, ['--version'], { encoding: 'utf8', timeout: 15_000 }).trim()
   assert.match(cliVersion, /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/)
@@ -29,33 +24,30 @@ async function main() {
   const oldTemp = Object.fromEntries(['TEMP', 'TMP', 'TMPDIR'].map(key => [key, process.env[key]]))
   let h
   let removeLogTarget
+  const workspaces = () => readdirSync(runtime).filter(name => name.startsWith('hdsi-acp-'))
   try {
     mkdirSync(runtime)
-    writeFileSync(join(project, 'package.json'), JSON.stringify({ name: 'hdsi-live-test-host', private: true }))
-    const load = createRequire(join(project, 'package.json'))
-    const npmRun = args => execFileSync(process.execPath, [npm, ...args], {
-      cwd: project, stdio: ['ignore', 'ignore', 'inherit'], timeout: 120_000,
-    })
-    npmRun(['install', '--save-exact', '--no-audit', '--no-fund', archive, 'koishi@4.18.11',
-      '@koishijs/plugin-http@0.6.3', '@koishijs/console@5.30.11', '@koishijs/plugin-database-memory@3.7.0',
-      'koishi-plugin-adapter-onebot@6.9.5', hostPkg + '@1.0.1'])
-    const lock = JSON.parse(readFileSync(join(project, 'package-lock.json'), 'utf8'))
-    assert.equal(lock.packages['node_modules/' + hostPkg].integrity, hostSRI)
-    assert.equal(lock.packages['node_modules/' + pkg].integrity, 'sha512-' + sha(archive, 'sha512', 'base64'))
-    assert.equal(sha(load.resolve(hostPkg), 'sha256', 'hex'), hostBundleSHA)
-    report('verified tarball installation', { adapter: lock.packages['node_modules/' + pkg].version,
+    const { load, npmRun, verifyHost, version } = installTarball(project, archive)
+    report('verified tarball installation', { adapter: version,
       adapterSha256: sha(archive, 'sha256', 'hex'), hdsi: '1.0.1', koishi: '4.18.11', cli: cliVersion,
       cliSha256: sha(cliPath, 'sha256', 'hex'), node: process.version, platform: process.platform })
 
     process.chdir(project)
     for (const key of Object.keys(oldTemp)) process.env[key] = runtime
-    h = await startHost(load, { live: true })
+    const testProactive = process.env.HDSI_LIVE_BACKGROUND === 'proactive'
+    const testAdvance = testProactive || process.env.HDSI_LIVE_BACKGROUND === 'advance'
+    h = await startHost(load, { live: true, liveProactive: testProactive,
+      agency: testProactive, runtime: { allowProactiveMessages: testProactive } })
     const { Logger } = load('koishi')
     const logger = new Logger('hdsi-adapter-antigravity-acp')
     const previousLevel = logger.level
     let dispatched = 0
+    const measurements = []
     const logTarget = { colors: 0, print(line) {
       if (line.includes('Dispatched ACP narrative prompt.')) dispatched++
+      const marker = 'ACP turn completed '
+      const index = line.indexOf(marker)
+      if (index !== -1) measurements.push(JSON.parse(line.slice(index + marker.length)))
     } }
     logger.level = Logger.DEBUG
     Logger.targets.push(logTarget)
@@ -66,10 +58,16 @@ async function main() {
     }
     const adapter = load(pkg)
     const baseline = h.app.interlude.getNarrator()
-    const config = { owner, cliPath, model, timeout: 80_000 }
+    const config = { owner, cliPath, model, timeout: 80_000,
+      routes: { privateImages: true, advance: testAdvance, proactive: testProactive } }
     const scope = h.app.plugin(adapter, config)
-    const workspaces = () => readdirSync(runtime).filter(name => name.startsWith('hdsi-acp-'))
     assert.notEqual(h.app.interlude.getNarrator(), baseline)
+    h.send('interlude.acp.models')
+    await waitFor(() => h.sent.some(item => item.text.includes('图片输入能力 已声明') && (!model || item.text.includes(model))),
+      'official ACP model discovery (without a narrative prompt)', 20_000)
+    assert.equal(dispatched, 0)
+    assert.equal(h.calls.length, 0)
+    report('official CLI advertised models and image support without a prompt')
 
     const first = 'proof' + token()
     await h.reply('请收到后只发送这个小写标记：' + first, first, owner.userId, 90_000)
@@ -92,6 +90,56 @@ async function main() {
     assert.deepEqual(workspaces(), [])
     report('second official turn used the updated world overlay and HDSI-persisted previous reply', {
       confirmedPrivateReplies: 2, storyWrites: after.state.narrativeUpdateCount, conventionalMainCalls: 0,
+    })
+
+    const colors = [['red', [255, 0, 0]], ['green', [0, 185, 0]], ['blue', [0, 0, 255]]]
+    for (let index = colors.length - 1; index > 0; index--) {
+      const other = randomInt(index + 1)
+      const item = colors[index]
+      colors[index] = colors[other]
+      colors[other] = item
+    }
+    const colorOrder = colors.map(([name]) => name).join('-')
+    await h.reply(imageMessage('请看图，从左到右按顺序说出英文颜色，用连字符连接。', colors.map(([, rgb]) => rgb)),
+      colorOrder, owner.userId, 90_000)
+    await h.delivered(colorOrder)
+    assert.equal(measurements[2]?.imageCount, 1)
+    report('official ACP inferred color order from a native OneBot image and delivered the result')
+
+    const soakStarted = performance.now()
+    for (let index = 0; index < soak; index++) {
+      const marker = 'soak' + token()
+      await h.reply('本轮只发送这个小写标记：' + marker, marker, owner.userId, 90_000)
+      await h.delivered(marker)
+      assert.equal(h.sent.filter(item => item.text === marker).length, 1)
+      assert.deepEqual(workspaces(), [])
+    }
+    const extraTurnsWallMs = Math.round(performance.now() - soakStarted)
+    if (testAdvance) {
+      const story = await h.app.interlude.getCanonicalStory()
+      const marker = testProactive ? 'contact' + token() : undefined
+      if (marker) await h.applyWorldOverlay(story, 'The proactive test token to send is ' + marker + '.')
+      await h.app.database.set('interlude_story', { id: story.id }, { cursorAt: new Date(Date.now() - 30 * 60_000) })
+      const drafts = await h.app.interlude.advanceStory(story, true)
+      const advanced = await h.app.interlude.getCanonicalStory()
+      assert.ok(advanced.state.narrativeUpdateCount > story.state.narrativeUpdateCount)
+      assert.equal(measurements.at(-1)?.task, marker ? 'proactive' : 'advance')
+      if (marker) {
+        await h.app.interlude.deliverMessages(advanced, drafts)
+        await h.delivered(marker)
+        report('official ACP authored proactive contact in an advance and HDSI confirmed delivery')
+      } else {
+        assert.deepEqual(drafts, [])
+        report('official ACP committed a manually triggered story advance without delivery')
+      }
+    }
+    assert.equal(h.calls.length, 0)
+    assert.equal(dispatched, measurements.length)
+    assert.equal(measurements.length, 3 + soak + Number(testAdvance))
+    assert.equal(h.sent.length, 4 + soak + Number(testProactive), 'one receipt for each visible turn and command')
+    report('timings and input size after confirmed delivery', {
+      measurements, extraTurns: soak, extraTurnsWallMs,
+      conventionalCalls: 0, activeWorkspaces: 0,
     })
 
     const firstHook = h.app.interlude.getNarrator()
@@ -123,13 +171,14 @@ async function main() {
     assert.ok(h.calls.some(call => call.model === 'native-first'))
     await h.close()
     h = undefined
-    assert.equal(sha(load.resolve(hostPkg), 'sha256', 'hex'), hostBundleSHA)
+    verifyHost()
     npmRun(['uninstall', '--no-audit', '--no-fund', pkg])
     assert.equal(existsSync(join(project, 'node_modules', pkg)), false)
     assert.equal(load(hostPkg).version, '1.0.1')
     report('removed adapter, restored HDSI conventional delivery, uninstalled npm dependency')
   } finally {
     await h?.close()
+    if (existsSync(runtime)) await waitFor(() => workspaces().length === 0, 'retirement of official ACP workspaces')
     removeLogTarget?.()
     process.chdir(previous)
     for (const [key, value] of Object.entries(oldTemp)) {

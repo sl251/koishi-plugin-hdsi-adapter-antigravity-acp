@@ -1,6 +1,6 @@
 {
   "name": "koishi-plugin-hdsi-adapter-antigravity-acp",
-  "version": "0.1.0-rc.1",
+  "version": "0.1.0-rc.2",
   "private": true,
   "license": "UNLICENSED",
   "description": "Single-owner HDS-Interlude narration through the official Antigravity CLI and ACP",
@@ -10,11 +10,11 @@
   },
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
-  "files": ["lib", "README.md", "README.en.md", "docs/architecture.md", "docs/compatibility.md", "docs/validation.md"],
+  "files": ["lib", "README.md", "README.en.md", "CHANGELOG.md", "docs/architecture.md", "docs/compatibility.md", "docs/validation.md"],
   "engines": {"node": ">=22.15.0"},
   "keywords": ["koishi", "hds-interlude", "antigravity", "acp"],
   "koishi": {
-    "service": {"required": ["interlude"]},
+    "service": {"required": ["interlude", "database"]},
     "description": {
       "zh": "在单用户私聊中使用官方 Antigravity CLI 续写 HDS-Interlude 剧本。",
       "en": "Use the official Antigravity CLI to narrate single-owner HDS-Interlude private conversations."
@@ -25,6 +25,7 @@
     "typecheck": "tsc --noEmit",
     "prepack": "npm run build",
     "test": "npm run build && node --test --test-concurrency=1 tests/*.test.cjs",
+    "test:packaged": "node tests/packaged.cjs",
     "test:live": "node tests/live.cjs"
   },
   "dependencies": {

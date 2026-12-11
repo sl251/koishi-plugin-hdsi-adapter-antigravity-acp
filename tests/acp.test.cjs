@@ -1,6 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { runAcp } = require('../lib/acp')
+const { loadAdapter } = require('./installation.cjs')
+const { runAcp } = loadAdapter('lib/acp')
 const { fixture } = require('./fixture.cjs')
 const { waitFor } = require('./harness.cjs')
 

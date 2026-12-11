@@ -1,14 +1,15 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
-const { bindNarrator } = require('../lib/narrative')
+const { loadAdapter, loadHost } = require('./installation.cjs')
+const { bindNarrator } = loadAdapter('lib/narrative')
 const { fixture } = require('./fixture.cjs')
-const { owner, other, baseText, oldPlace, newPlace, startHost, waitFor } = require('./harness.cjs')
+const { owner, other, baseText, oldPlace, newPlace, imageMessage, seedProactive, startHost, waitFor } = require('./harness.cjs')
 
-function install(h, fx, timeout = 8000) {
+function install(h, fx, timeout = 8000, routes) {
   const plugin = {
     name: 'hdsi-acp-integration-fixture',
-    inject: ['interlude'],
-    apply(ctx) { bindNarrator(ctx, { owner, model: 'fixture-selected', timeout }, fx.command) },
+    inject: ['interlude', 'database'],
+    apply(ctx) { bindNarrator(ctx, { owner, model: 'fixture-selected', timeout, routes }, fx.command) },
   }
   return { plugin, scope: h.app.plugin(plugin) }
 }
@@ -60,7 +61,7 @@ test('official HDSI release persists and delivers complete private turns with th
 
 test('a host without conventional providers can use ACP for the owner and retains its silent fallback', { timeout: 25_000 }, async t => {
   const fx = fixture(t)
-  const h = await startHost(require, { noConventional: true })
+  const h = await startHost(loadHost, { noConventional: true })
   t.after(h.close)
   const original = h.app.interlude.getNarrator()
   assert.ok(original instanceof h.hdsi.SilentNarrator)
@@ -75,7 +76,7 @@ test('a host without conventional providers can use ACP for the owner and retain
 
 test('HDSI performs its own output repair and keeps other users, side tasks and failover on native routes', { timeout: 45_000 }, async t => {
   const fx = fixture(t)
-  const h = await startHost(require, { embedding: true })
+  const h = await startHost(loadHost, { embedding: true })
   t.after(h.close)
   install(h, fx)
   await h.reply('FIXTURE-01-recovery', 'ACP-FIXTURE-01-recovery')
@@ -114,7 +115,7 @@ test('HDSI performs its own output repair and keeps other users, side tasks and 
 
 test('malformed decisions never deliver and HDSI retains its native retry scheduling', { timeout: 30_000 }, async t => {
   const fx = fixture(t)
-  const h = await startHost(require, { retryAttempts: 1 })
+  const h = await startHost(loadHost, { retryAttempts: 1 })
   t.after(h.close)
   install(h, fx)
   h.send('FIXTURE-01-invalid')
@@ -169,5 +170,150 @@ test('manual cancellation, plugin reload, HDSI reload, and disable restore owner
   await h.reply('after plugin disabled', baseText)
   await h.delivered(baseText)
   assert.equal(prompts(fx).length, 4)
+  fx.clean()
+})
+
+test('in-flight administrative edits invalidate ACP output before it reaches the host commit', async t => {
+  const fx = fixture(t)
+  const h = await startHost()
+  t.after(h.close)
+  install(h, fx)
+  h.send('FIXTURE-01-slow')
+  await waitFor(() => prompts(fx).length === 1, 'first ACP snapshot')
+  const story = await h.app.interlude.getCanonicalStory()
+  await h.app.interlude.updateSetting(story, { location: newPlace })
+  fx.release()
+  await waitFor(() => fx.events().some(event => event.event === 'close'), 'first session close')
+  await h.reply('FIXTURE-02-fresh', 'ACP-FIXTURE-02-fresh')
+  await h.delivered('ACP-FIXTURE-02-fresh')
+  assert.deepEqual(h.sent.map(item => item.text), ['ACP-FIXTURE-02-fresh'])
+  assert.equal(h.calls.length, 0)
+  const rows = await h.app.interlude.recentEntries(story.id, 40)
+  assert.equal(rows.some(row => row.kind === 'script' && row.content.includes('ACP-FIXTURE-01-slow')), false)
+  fx.clean()
+})
+
+test('a disabled alias keeps historical account context on the conventional route', async t => {
+  const fx = fixture(t)
+  const h = await startHost()
+  t.after(h.close)
+  await h.reply('Register the owner.', baseText)
+  await h.delivered(baseText)
+  const [endpoint] = await h.app.database.get('interlude_endpoint', { ownerKind: 'participant-user' })
+  await h.app.database.create('interlude_endpoint', { ...endpoint, id: 'fixture-disabled-alias', userId: other, enabled: false })
+  install(h, fx)
+  await h.reply('FIXTURE-01-alias', baseText)
+  assert.equal(prompts(fx).length, 0)
+  assert.equal(h.calls.length, 2)
+})
+
+test('new messages supersede an already-dispatched draft through the host gate', async t => {
+  const fx = fixture(t)
+  const h = await startHost()
+  t.after(h.close)
+  install(h, fx)
+  h.send('FIXTURE-01-slow')
+  await waitFor(() => prompts(fx).length === 1, 'first ACP snapshot')
+  h.send('FIXTURE-02-fresh')
+  const story = await h.app.interlude.getCanonicalStory()
+  await waitFor(async () => (await h.app.interlude.recentEntries(story.id, 40))
+    .some(row => row.kind === 'user-message' && row.content.includes('FIXTURE-02-fresh')), 'new input persisted')
+  fx.release()
+  await h.delivered('ACP-FIXTURE-02-fresh')
+  assert.deepEqual(h.sent.map(item => item.text), ['ACP-FIXTURE-02-fresh'])
+  assert.deepEqual(prompts(fx).map(turn => turn.marker), ['FIXTURE-01-slow', 'FIXTURE-02-fresh'])
+  assert.equal(h.calls.length, 0)
+  fx.clean()
+})
+
+test('native private image is sent as an ACP block, model discovery sends no prompt, and image bytes stay out of history', async t => {
+  const fx = fixture(t)
+  const h = await startHost(loadHost, { vision: true })
+  t.after(h.close)
+  install(h, fx, 8000, { privateImages: true })
+  h.send('interlude.acp.models')
+  await waitFor(() => h.sent.some(item => item.text.includes('fixture-selected')), 'advertised models in Koishi command')
+  assert.equal(prompts(fx).length, 0)
+  assert.equal(h.calls.length, 0)
+  await h.reply(imageMessage('FIXTURE-01-image'), 'ACP-FIXTURE-01-image')
+  await h.delivered('ACP-FIXTURE-01-image')
+  await h.reply('FIXTURE-02-later', 'ACP-FIXTURE-02-later')
+  await h.delivered('ACP-FIXTURE-02-later')
+  const turns = prompts(fx)
+  assert.deepEqual(turns.map(turn => turn.imageTypes), [['image/png'], []])
+  assert.equal(turns[0].snapshot.incomingEvent.event.imageCount, 1)
+  assert.equal(JSON.stringify(turns[1].snapshot).includes('data:image'), false)
+  assert.equal(h.calls.length, 0)
+  fx.clean()
+})
+
+test('an ACP CLI without image input uses the conventional image route without dispatching a prompt', async t => {
+  const fx = fixture(t, { images: false })
+  const h = await startHost(loadHost, { vision: true })
+  t.after(h.close)
+  install(h, fx, 8000, { privateImages: true })
+  await h.reply(imageMessage('FIXTURE-01-image'), baseText)
+  await h.delivered(baseText)
+  assert.equal(prompts(fx).length, 0)
+  assert.equal(h.calls.length, 1)
+  assert.equal(h.calls[0].body.messages.at(-1).content[1].type, 'image_url')
+  fx.clean()
+})
+
+test('opt-in automatic advance without contact updates the story', async t => {
+  const fx = fixture(t)
+  const h = await startHost(loadHost, { runtime: { autoAdvanceEnabled: true } })
+  t.after(h.close)
+  install(h, fx, 8000, { privateText: false, advance: true })
+  await h.reply('Register the owner using conventional narration.', baseText)
+  await h.delivered(baseText)
+  const story = await h.app.interlude.getCanonicalStory()
+  const before = h.calls.length
+  const due = new Date(Date.now() - 60 * 60_000)
+  await h.app.database.set('interlude_story', { id: story.id }, {
+    cursorAt: due, state: { ...story.state, automation: { ...story.state.automation, nextAdvanceAt: due.toISOString() } },
+  })
+  assert.deepEqual(await h.app.interlude.advanceStory(story, false), [])
+  const advanced = await h.app.interlude.getCanonicalStory()
+  assert.ok(advanced.state.narrativeUpdateCount > story.state.narrativeUpdateCount)
+  assert.deepEqual(prompts(fx).map(turn => turn.snapshot.authoringWindow.phase), ['advance'])
+  assert.equal(h.sent.length, 1)
+  assert.equal(h.calls.length, before)
+  fx.clean()
+})
+
+test('proactive advance uses the authored contact action and HDSI owns delivery and legacy due checks', async t => {
+  const fx = fixture(t)
+  const h = await startHost(loadHost, { runtime: { allowProactiveMessages: true }, agency: true })
+  t.after(h.close)
+  install(h, fx, 8000, { proactive: true })
+  await h.reply('FIXTURE-01-owner', 'ACP-FIXTURE-01-owner')
+  await h.delivered('ACP-FIXTURE-01-owner')
+  const story = await h.app.interlude.getCanonicalStory()
+  await h.app.database.set('interlude_story', { id: story.id }, { cursorAt: new Date(Date.now() - 60 * 60_000) })
+  const drafts = await h.app.interlude.advanceStory(story, true)
+  await h.app.interlude.deliverMessages(story, drafts)
+  await h.delivered('ACP-proactive')
+  const turns = prompts(fx)
+  assert.deepEqual(turns.map(turn => turn.snapshot.authoringWindow.phase), ['user-message', 'advance'])
+  assert.notEqual(turns[0].sessionId, turns[1].sessionId)
+  assert.equal(h.sent.filter(item => item.text === 'ACP-proactive').length, 1)
+  assert.equal(h.calls.length, 0)
+
+  const advanced = await h.app.interlude.getCanonicalStory()
+  const intent = await seedProactive(h, advanced, 'Existing legacy check remains with the host.')
+  await h.app.interlude.deliverMessages(advanced, await h.app.interlude.advanceStory(advanced, false))
+  await waitFor(async () => (await h.app.database.get('interlude_intent', intent.id))[0].status === 'completed', 'native due check completed')
+  assert.equal(prompts(fx).length, 2)
+  assert.equal(h.calls.length, 1)
+
+  const latest = await h.app.interlude.getCanonicalStory()
+  await h.applyWorldOverlay(latest, 'FIXTURE-02-legacy')
+  await h.app.database.set('interlude_story', { id: story.id }, { cursorAt: new Date(Date.now() - 60 * 60_000) })
+  const beforeRejected = h.sent.length
+  assert.deepEqual(await h.app.interlude.advanceStory(latest, true), [])
+  assert.equal(h.sent.length, beforeRejected)
+  assert.equal(h.calls.length, 1)
+  assert.equal(prompts(fx).length, 3)
   fx.clean()
 })
