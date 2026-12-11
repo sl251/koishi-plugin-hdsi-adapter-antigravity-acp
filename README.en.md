@@ -1,20 +1,20 @@
 # HDS-Interlude Antigravity ACP adapter
 
-[简体中文](README.md) · [Architecture](docs/architecture.md) · [Compatibility](docs/compatibility.md) · [Validation](docs/validation.md) · [Changelog](CHANGELOG.md)
+[简体中文](README.md) · [Maintainer entry point](https://github.com/sl251/koishi-plugin-hdsi-adapter-antigravity-acp/blob/main/AGENTS.md) · [Architecture](docs/architecture.md) · [Compatibility](docs/compatibility.md) · [Validation](docs/validation.md) · [Changelog](CHANGELOG.md)
 
-This Koishi plugin runs HDS-Interlude (HDSI) narration for one owner through a dedicated agent in the official Antigravity CLI. HDSI prepares the story snapshot, validates the returned decision, and handles persistence and delivery. Private text uses ACP by default. Current images, background advances, and proactive contact have separate switches.
+This Koishi plugin lets HDS-Interlude (HDSI) run narration through the official Antigravity CLI for one bound private-chat account. A dedicated ACP agent receives the current story snapshot. HDSI validates the decision, updates the story, and records delivery.
 
 ## Install
 
-Use Node.js 22.15 or newer, Koishi 4.18.11, the official HDSI 1.0.1 package, a configured Koishi database, and `@koishijs/console`. Install the official Antigravity CLI under the Koishi operating-system account. Check `agy acp --help` and sign in with `agy` from that account. The validation environment used CLI 1.5.28. [Official CLI documentation](https://antigravity.google/docs/cli/acp/)
-
-Download the package from the private prerelease and install it from your Koishi project. [v0.1.0-rc.2](https://github.com/sl251/koishi-plugin-hdsi-adapter-antigravity-acp/releases/tag/v0.1.0-rc.2)
+1. Install Node.js 22.15 or newer, Koishi, a Koishi database service, `@koishijs/console`, and the official HDSI **1.0.1** release. Validation used Koishi 4.18.11. [HDSI release](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/releases/tag/1.0.1)
+2. Install and sign in to the official Antigravity CLI under the same operating-system account that runs Koishi. Check ACP with `agy acp --help`. Live validation used CLI 1.5.28. [Official CLI documentation](https://antigravity.google/docs/cli/acp/)
+3. Download the candidate archive from Releases and install it from your Koishi project. [v0.1.0-rc.2](https://github.com/sl251/koishi-plugin-hdsi-adapter-antigravity-acp/releases/tag/v0.1.0-rc.2)
 
 ```sh
 npm install ./koishi-plugin-hdsi-adapter-antigravity-acp-0.1.0-rc.2.tgz
 ```
 
-Enable HDSI first. Configure the adapter in the Koishi plugin settings or under `plugins` in `koishi.yml`. Keep the account IDs as strings.
+Enable HDSI and set its model specialization to `off`. Then enable this adapter in Koishi's plugin settings or add the following under `plugins` in `koishi.yml`. Replace the example account IDs and keep them as strings.
 
 ```yaml
 hdsi-adapter-antigravity-acp:
@@ -32,26 +32,37 @@ hdsi-adapter-antigravity-acp:
     proactive: false
 ```
 
-An empty `cliPath` searches PATH and the standard user directories. An explicit path must be absolute and point to the executable. An empty `model` uses the CLI default. Run `interlude.acp.models` in the configured private chat for the exact ACP model IDs and the CLI's image capability. Discovery opens and closes a session without prompting. Run `interlude.acp.status` for the current switches, activity, and last result. Set HDSI model specialization to `off` to use ACP.
+An empty `cliPath` searches PATH and the standard installation directories. An explicit path must point to the official executable and be absolute. Use `agy.exe` on Windows. An empty `model` uses the CLI default. An explicit model takes the option ID advertised by ACP. The timeout is in milliseconds and covers startup, model selection, and inference.
 
-## Routing and cancellation
+## Routes and commands
 
-- ACP checks the configured user, bot, enrolled participant, and registered endpoint. Stories with other participants, aliased inboxes, or group delivery targets use HDSI's conventional route.
-- Current private images require `privateImages` and HDSI Vision enabled in `native` mode. The adapter forwards only the bytes HDSI supplies for that turn. HDSI handles historical group images and sidecar vision.
-- `advance` covers eligible single-owner advances when HDSI disables proactive delivery. Enable `proactive` to use ACP for advances in a story that permits proactive contact. HDSI controls schedules, delivery permissions, and receipts. Due plans, conversation follow-ups, retries, unsupported modalities, and side tasks use the conventional providers.
-- Each ACP turn uses a fresh session and the current host snapshot. Running `interlude.acp.cancel` from the bound private chat cancels an active ACP task. HDSI immersive mode can intercept commands, and HDSI may schedule a conventional retry unless `narrativeRetryMaxAttempts` is set to `0`.
-- Disabling the adapter restores the previous HDSI narrator when the adapter still owns that hook. HDSI retains the persisted story and delivery ledger.
+| Switch | Default | Eligible task |
+| --- | --- | --- |
+| `privateText` | On | Text in the bound private chat of a single-participant story |
+| `privateImages` | Off | Current private-chat images. HDSI Vision must use `native` and the CLI must advertise image input |
+| `advance` | Off | Single-owner story advances when HDSI disables proactive delivery |
+| `proactive` | Off | Single-owner advances when HDSI permits proactive delivery. Fixture tests confirmed delivery. The focused official CLI attempt timed out |
 
-This candidate is for the Antigravity account owner's own bound private conversation. The official runtime handles sign-in and accounting. [Google Antigravity terms, §6](https://antigravity.google/terms/)
+Other conversations, due plans, historical group images, and model side tasks use HDSI's conventional providers. Continue managing those routes in HDSI's model center. [Full route conditions and host limitations](docs/compatibility.md)
 
-## Verify
+Run these commands in the bound private chat. HDSI immersive mode can intercept them.
+
+| Command | Behavior |
+| --- | --- |
+| `interlude.acp.models` | List model option IDs and image capability. Discovery reads session options without submitting a prompt |
+| `interlude.acp.status` | Show route switches, activity, and the last result |
+| `interlude.acp.cancel` | Cancel the current ACP task. HDSI still uses `narrativeRetryMaxAttempts` to decide whether to schedule a conventional retry |
+
+The adapter is for the Antigravity account owner's own private conversation. The official CLI manages sign-in, sessions, and billing. [Google Antigravity terms, §6](https://antigravity.google/terms/)
+
+## Develop and verify
 
 ```sh
 npm ci
+npm run typecheck
 npm test
-npm pack
-npm run test:packaged -- ./koishi-plugin-hdsi-adapter-antigravity-acp-0.1.0-rc.2.tgz
-npm run test:live -- ./koishi-plugin-hdsi-adapter-antigravity-acp-0.1.0-rc.2.tgz /absolute/path/to/agy gemini-4-carbon
 ```
 
-CI installs one identical packed candidate on Windows and Linux alongside official HDSI and Koishi. The live script uses the signed-in CLI and a local OneBot test peer. [Evidence and remaining coverage](docs/validation.md)
+CI installs the same archive on Windows and Linux using official HDSI and an ACP fixture. The validation report covers separate Windows CLI runs, confirmed delivery, timing samples, and remaining coverage. [Architecture](docs/architecture.md) · [Validation and reproducibility](docs/validation.md)
+
+The project metadata currently records `UNLICENSED`. Distribution archives are available through Releases.

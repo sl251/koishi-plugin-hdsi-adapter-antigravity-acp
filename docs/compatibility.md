@@ -1,13 +1,15 @@
 # HDSI 1.0.1 兼容性 / Compatibility
 
+[架构](architecture.md) · [验证与复现](validation.md)
+
 固定宿主为官方 HDSI 1.0.1，验收环境使用 Koishi 4.18.11、Node.js 24.11.1 和官方 AGY CLI 1.5.28。适配器依赖该版 HDSI 的叙事器挂接、提示构造函数和 Koishi 数据库表。升级 HDSI 前需重新核对这些契约。 [官方发行包](https://github.com/ISEKAI-MomoiCore/HDS-Interlude/releases/tag/1.0.1)
 
 | 任务 / Task | 归属 / Routing |
 | --- | --- |
 | 私聊文字 / Private text | `routes.privateText` 默认开启。故事仅有绑定的活跃参与者，且本轮来源、已登记账号和实际出站端点一致。 |
-| 当前私聊图片 / Current private images | `routes.privateImages` 默认关闭。启用 HDSI Vision 的 `native` 模式后，适配器从宿主收到 PNG、JPEG、WebP 或 GIF 的字节并构造 ACP 图片块。CLI 能力检查或图片编码、帧大小检查失败时，在提交 ACP prompt 之前走原路由。推理已提交后的错误由宿主处理。 |
+| 当前私聊图片 / Current private images | `routes.privateImages` 默认关闭。启用 HDSI Vision 的 `native` 模式后，适配器从宿主收到 PNG、JPEG、WebP 或 GIF 的字节并构造 ACP 图片块。CLI 未声明图片能力、编码不受支持或图片超限时，可在提交 ACP prompt 前沿用原路由。推理已提交后的错误由宿主处理。 |
 | 自动推进 / Advance | `routes.advance` 默认关闭。宿主关闭主动出站时，接管单用户、无群背景、无到期计划的 `advance`。 |
-| 主动联系 / Proactive contact | `routes.proactive` 默认关闭。宿主允许主动出站时，可接管只允许联系绑定参与者的 `advance`。即时私聊使用 HDSI 1.0.1 的 `crossConversationActions` 兼容字段及剧本中的发言引用，由宿主验证、记账和投递。`contact-plan`、`proactive-check`、延迟消息及其他到期计划继续走宿主常规路由。 |
+| 主动联系 / Proactive contact | `routes.proactive` 默认关闭。宿主允许主动出站且启用跨会话动作时，可接管只允许联系绑定参与者的 `advance`。即时私聊使用 HDSI 1.0.1 的 `crossConversationActions` 兼容字段及剧本中的发言引用，由宿主验证、记账和投递。`contact-plan`、`proactive-check`、延迟消息及其他到期计划继续走宿主常规路由。 |
 | 其他私聊、群聊、跨端点、音频及历史图片 / Other users, groups, audio, and historical images | 保留常规模型。HDSI 只在群回合提供 `historicalGroupImages`，当前私聊图片字节是瞬时附件；后续文字回合读取宿主保存的文本和状态。 |
 | 对话后续、叙事重试及 Urge / Follow-ups, retries and Urge | 保留 HDSI 常规路由。ACP 结构修复请求仍属同类叙事，但使用新的快照和会话。已提交的 ACP 推理发生错误后，适配器把异常交给宿主，不立即重跑常规模型。 |
 | 后台压缩、日程审查、时间导演、Alter、Embedding、考据、世界播种及贴纸 / Side tasks | 继续使用 HDSI 自己的服务商和故障转移，包括模型自检。侧路可在 ACP 回合前后按宿主配置独立发起。 |
