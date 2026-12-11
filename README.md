@@ -34,7 +34,22 @@ hdsi-adapter-antigravity-acp:
 
 `cliPath` 留空时搜索 PATH 和标准安装目录。显式配置应指向官方可执行文件的绝对路径，Windows 使用 `agy.exe`。 `model` 留空使用 CLI 默认模型，显式配置使用 ACP 会话公布的模型 ID。 `timeout` 以毫秒计，覆盖启动、选模和推理。
 
-## 路由与命令
+## ACP 能接管哪些 HDSI 模型用途
+
+**当前仅接管主叙事模型的部分回合。** 下表按 HDSI 1.0.1 的模型任务划分。
+
+| HDSI 模型用途 | 当前路由 |
+| --- | --- |
+| 主叙事（`main`） | 符合下表条件的回合可走 ACP。其他回合继续使用 HDSI 的主叙事配置 |
+| 压缩（`compaction`） | HDSI 常规模型 |
+| 时间导演（`timeline`） | HDSI 常规模型 |
+| Alter 侧端分析（`alter`） | HDSI 常规模型 |
+| 向量嵌入（`embedding`） | HDSI 常规模型 |
+| 表情包描述（`stickers`） | HDSI 常规模型 |
+| 侧端识图（`vision`） | HDSI 常规模型。私聊原生图片可直接交给 ACP 主叙事 |
+| 考据（`research`） | HDSI 常规模型 |
+
+### 主叙事 ACP 开关
 
 | 开关 | 默认值 | 适用场景 |
 | --- | --- | --- |
@@ -43,7 +58,11 @@ hdsi-adapter-antigravity-acp:
 | `advance` | 关 | HDSI 关闭主动出站时的单用户故事推进 |
 | `proactive` | 关 | HDSI 允许主动出站时的单用户故事推进，可即时联系绑定账号。候选版通过了夹具投递验证，官方 CLI 单项实测超时 |
 
-其他会话、独立到期计划、历史群图和模型侧任务沿用 HDSI 的常规模型配置。启用适配器后仍可使用 HDSI 的模型中心管理这些路由。 [完整路由条件与宿主限制](docs/compatibility.md)
+群聊、独立到期计划、对话后续、宿主重试和历史群图沿用 HDSI 的常规模型配置。 [完整路由条件与宿主限制](docs/compatibility.md)
+
+### ACP 选模与命令
+
+验收使用了 `gemini-4-carbon`。当前账号可用的 ACP 模型 ID 以 `interlude.acp.models` 的结果为准。
 
 在绑定私聊中使用以下命令。HDSI 沉浸模式可能拦截命令。
 

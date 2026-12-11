@@ -34,7 +34,22 @@ hdsi-adapter-antigravity-acp:
 
 An empty `cliPath` searches PATH and the standard installation directories. An explicit path must point to the official executable and be absolute. Use `agy.exe` on Windows. An empty `model` uses the CLI default. An explicit model takes the option ID advertised by ACP. The timeout is in milliseconds and covers startup, model selection, and inference.
 
-## Routes and commands
+## Which HDSI model tasks can ACP handle?
+
+**ACP handles eligible main-narration turns.** The HDSI model tasks route as follows.
+
+| HDSI model task | Current route |
+| --- | --- |
+| Main narration (`main`) | Eligible turns listed below can use ACP. Other turns use HDSI's main model configuration |
+| Compaction (`compaction`) | Conventional HDSI provider |
+| Timeline director (`timeline`) | Conventional HDSI provider |
+| Alter side analysis (`alter`) | Conventional HDSI provider |
+| Embeddings (`embedding`) | Conventional HDSI provider |
+| Sticker description (`stickers`) | Conventional HDSI provider |
+| Sidecar vision (`vision`) | Conventional HDSI provider. Native private-chat images can go directly to ACP main narration |
+| Research (`research`) | Conventional HDSI provider |
+
+### ACP main-narration switches
 
 | Switch | Default | Eligible task |
 | --- | --- | --- |
@@ -43,7 +58,11 @@ An empty `cliPath` searches PATH and the standard installation directories. An e
 | `advance` | Off | Single-owner story advances when HDSI disables proactive delivery |
 | `proactive` | Off | Single-owner advances when HDSI permits proactive delivery. Fixture tests confirmed delivery. The focused official CLI attempt timed out |
 
-Other conversations, due plans, historical group images, and model side tasks use HDSI's conventional providers. Continue managing those routes in HDSI's model center. [Full route conditions and host limitations](docs/compatibility.md)
+Group conversations, due plans, conversation follow-ups, host retries, and historical group images use HDSI's conventional providers. [Full route conditions and host limitations](docs/compatibility.md)
+
+### ACP model selection and commands
+
+Live validation used `gemini-4-carbon`. Run `interlude.acp.models` for the model IDs available to your current CLI account.
 
 Run these commands in the bound private chat. HDSI immersive mode can intercept them.
 
