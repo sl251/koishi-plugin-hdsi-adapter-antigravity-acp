@@ -1,0 +1,49 @@
+{
+  "name": "koishi-plugin-hdsi-adapter-antigravity-acp",
+  "version": "0.1.0-rc.1",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Single-owner HDS-Interlude narration through the official Antigravity CLI and ACP",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sl251/koishi-plugin-hdsi-adapter-antigravity-acp.git"
+  },
+  "main": "lib/index.js",
+  "types": "lib/index.d.ts",
+  "files": ["lib", "README.md", "README.en.md", "docs/architecture.md", "docs/compatibility.md", "docs/validation.md"],
+  "engines": {"node": ">=22.15.0"},
+  "keywords": ["koishi", "hds-interlude", "antigravity", "acp"],
+  "koishi": {
+    "service": {"required": ["interlude"]},
+    "description": {
+      "zh": "在单用户私聊中使用官方 Antigravity CLI 续写 HDS-Interlude 剧本。",
+      "en": "Use the official Antigravity CLI to narrate single-owner HDS-Interlude private conversations."
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build",
+    "test": "npm run build && node --test --test-concurrency=1 tests/*.test.cjs",
+    "test:live": "node tests/live.cjs"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.14.0"
+  },
+  "peerDependencies": {
+    "@koishijs/console": "^5.30.11",
+    "koishi": "^4.18.11",
+    "koishi-plugin-hds-interlude": "1.0.1"
+  },
+  "devDependencies": {
+    "@koishijs/console": "5.30.11",
+    "@koishijs/plugin-database-memory": "3.7.0",
+    "@koishijs/plugin-http": "0.6.3",
+    "@types/node": "22.15.30",
+    "koishi": "4.18.11",
+    "koishi-plugin-adapter-onebot": "6.9.5",
+    "koishi-plugin-hds-interlude": "1.0.1",
+    "typescript": "5.9.3",
+    "ws": "8.18.3"
+  }
+}
