@@ -2,7 +2,7 @@
   "name": "koishi-plugin-hdsi-adapter-antigravity-acp",
   "version": "0.1.0-rc.2",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "AGPL-3.0-only",
   "description": "Single-owner HDS-Interlude narration through the official Antigravity CLI and ACP",
   "repository": {
     "type": "git",

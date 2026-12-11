@@ -84,4 +84,8 @@ npm test
 
 CI installs the same archive on Windows and Linux using official HDSI and an ACP fixture. The validation report covers separate Windows CLI runs, confirmed delivery, timing samples, and remaining coverage. [Architecture](docs/architecture.md) · [Validation and reproducibility](docs/validation.md)
 
-The project metadata currently records `UNLICENSED`. Distribution archives are available through Releases.
+## License
+
+This plugin is licensed under the GNU Affero General Public License, version 3 only (`AGPL-3.0-only`). HDSI, the ACP SDK, and the official Antigravity CLI are governed by their respective licenses or terms of service. [Full license text](LICENSE)
+
+Distribution archives are available through Releases.

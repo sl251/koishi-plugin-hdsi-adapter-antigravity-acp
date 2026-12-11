@@ -84,4 +84,8 @@ npm test
 
 CI 在 Windows 和 Linux 安装同一个打包候选版，使用官方 HDSI 和 ACP 夹具。Windows 上的官方 CLI 实测、出站回执、性能样本与待验证范围另见验收文档。 [架构](docs/architecture.md) · [验收与复现命令](docs/validation.md)
 
-当前项目元数据为 `UNLICENSED`。发行物通过仓库 Releases 提供。
+## 许可证
+
+本插件采用 GNU Affero 通用公共许可证第 3 版（`AGPL-3.0-only`）。HDSI、ACP SDK 和官方 Antigravity CLI 分别适用各自的许可证或服务条款。 [许可证全文](LICENSE)
+
+发行物通过仓库 Releases 提供。
